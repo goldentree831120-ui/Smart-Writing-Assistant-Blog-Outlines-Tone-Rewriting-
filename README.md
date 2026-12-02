@@ -1,231 +1,201 @@
-# Smart Writing Assistant (Blog Outlines + Tone Rewriting) -> GenAI Writing Assistant Project
+# Smart Writing Assistant
 
-A simple AI writing assistant that can help with two common writing tasks. The main goal of this project is to show how **prompt engineering** can actually improve an AI application's output, rather than simply calling an API and displaying whatever it returns.
+A GenAI writing tool with two modes: it turns a topic into a structured blog outline, or rewrites a rough message in any tone while keeping its meaning. It includes an evaluation script that scores outputs with an **LLM-as-judge** and checks outline structure automatically.
 
-## What it does
+The goal of this project is to show that **prompt design, not just calling an API, decides output quality**. System prompts, few-shot examples and tuned temperature make the output consistent and usable without manual editing.
 
-The project currently has two modes:
+---
 
-1. **Blog Outline Generator** — Enter a topic and the assistant creates a structured blog outline with a title, sections, and sub-points.
-2. **Message Rewriter** — Paste a rough email or message, choose the tone you want (formal, casual, persuasive, concise, etc.), and the assistant rewrites it while keeping the original meaning.
+## Features
 
-## The main idea: Few-Shot Prompting
+| Mode | What it does |
+|---|---|
+| **Blog Outline Generator** | Enter a topic and get a structured outline with a title, numbered sections and sub-points. |
+| **Message Rewriter** | Paste a rough email or message, choose a tone (formal, casual, persuasive, concise, apologetic…), and get a rewrite that keeps the original meaning. |
+| **Evaluation script** (`evaluate.py`) | Scores rewrites with an LLM-as-judge (tone match and meaning preservation, 1–5) and checks outlines for structure with rule-based checks. |
 
-The interesting part of this project is **few-shot prompting**.
+![Blog outline example](screenshots/blog-outline.png)
 
-Instead of simply telling the model something like *"Write a blog outline about this topic,"* we first give it an example of what a good response should look like. The model sees a fake user question followed by a well-written answer, and then receives the actual request.
+---
 
-This gives the model a concrete example to follow, which usually helps make the output more consistent in terms of **format, structure, and quality**.
+## How it works
 
-You can see this in `app.py` through:
+### 1. System prompts
+Each mode has its own system prompt that sets the model's role and output rules. The rewriter is told to **output only the rewritten message**, with no preamble or explanation. The outline generator is told to follow the example's format with no commentary.
 
-* `BLOG_OUTLINE_EXAMPLE_USER`
-* `BLOG_OUTLINE_EXAMPLE_ASSISTANT`
+### 2. Few-shot prompting
+Instead of only describing the output I want, I show the model a worked example first. A sample request and a high-quality answer are inserted as a prior conversation turn before the real request:
 
-These are included as part of the conversation before the user's actual request.
+- Outlines: `BLOG_OUTLINE_EXAMPLE_USER` / `BLOG_OUTLINE_EXAMPLE_ASSISTANT`
+- Rewrites: `REWRITE_EXAMPLE_USER` / `REWRITE_EXAMPLE_ASSISTANT`
+
+The model then copies that exact structure and style for the real input.
+
+### 3. Temperature tuning
+| Mode | Temperature | Why |
+|---|---|---|
+| Blog outline | 0.7 | Some creativity helps titles and section ideas |
+| Message rewriter | 0.5 | Stays closer to the original meaning |
+| Judge (evaluation) | 0 | Scoring should be as consistent as possible |
+
+---
+
+## Evaluation
+
+Writing quality has no single right answer, so `evaluate.py` uses two complementary methods.
+
+### 1. LLM-as-judge for rewrites
+For each test message, the assistant generates a rewrite, then a **separate LLM call** (`judge_rewrite()`) scores it from 1 to 5 on:
+
+- **tone_match:** does the rewrite genuinely match the requested tone?
+- **meaning_preserved:** does it keep the original facts and intent, without adding or dropping information?
+
+The judge returns strict JSON with both scores and a one-sentence reason.
+
+### 2. Rule-based structure checks for outlines
+`check_outline_structure()` runs cheap checks with no API call: does the outline have a title, at least 3 numbered sections, and sub-points?
+
+### Results
+
+Test set: **5 messages** (one each in formal, casual, persuasive, concise and apologetic tone) and **5 blog topics**.
+
+| Metric | Result |
+|---|---|
+| Tone match (avg) | **5.0 / 5** |
+| Meaning preservation (avg) | **4.6 / 5** |
+| Outline structural compliance | **100%** (5/5 topics) |
+
+![Evaluation results](screenshots/evaluation.png)
+
+### What the evaluation caught
+The meaning score was not perfect for a reason worth noting. In the **persuasive** rewrite, the model added claims about cost reduction and competitive advantage that were not in the original message. The judge scored it **3/5 on meaning preservation**, while every other tone scored 5/5. Persuasive tone pushes the model to "sell" harder, which can introduce made-up details.
+
+### Limitations
+- **Small test set:** 5 messages and 5 topics give a quick signal, not a statistically strong benchmark.
+- **The judge is the same model that wrote the outputs,** so it may be biased in its own favour. A perfect 5.0 tone score suggests some leniency.
+- **The structure checks are rough:** they count numbered lines and dashes, not the quality of the content.
+
+---
+
+## Tech stack
+
+- **Python 3.10+**
+- **Groq API**, model `openai/gpt-oss-120b`
+- Command-line interface
+
+---
 
 ## Setup
 
-### 1. Install Python
+### 1. Create a virtual environment
 
-You'll need **Python 3.10 or newer**.
-
-### 2. Create a virtual environment
-
-**Windows PowerShell:**
-
-```bash
+Windows (PowerShell):
+```powershell
 python -m venv venv
 venv\Scripts\Activate.ps1
 ```
 
-**Mac/Linux:**
-
+macOS / Linux:
 ```bash
 python -m venv venv
 source venv/bin/activate
 ```
 
-### 3. Install the dependencies
-
+### 2. Install dependencies
 ```bash
 pip install -r requirements.txt
 ```
 
-There is only one main dependency for the project.
+### 3. Add your Groq API key
+Get a free key from the [Groq console](https://console.groq.com/keys), then set it in the same terminal you'll run the app from.
 
-### 4. Get a Groq API key
-
-Create a free API key from the Groq console:
-
-https://console.groq.com/keys
-
-### 5. Add your API key
-
-**Windows PowerShell:**
-
-```bash
+Windows (PowerShell):
+```powershell
 $env:GROQ_API_KEY="gsk_..."
 ```
 
-**Mac/Linux:**
-
+macOS / Linux:
 ```bash
 export GROQ_API_KEY="gsk_..."
 ```
 
-Make sure you set the variable in the same terminal where you'll run the application.
-
-## Running the project
-
-Once everything is set up:
-
+### 4. Run the assistant
 ```bash
 python app.py
 ```
-
-You'll see a simple menu:
-
-```text
+```
 1. Generate a blog outline
 2. Rewrite a message in a different tone
 q. Quit
 ```
 
-### Example: Blog Outline
-
-```text
-Enter a blog topic: How remote work changed team communication
+### 5. Run the evaluation
+```bash
+python evaluate.py
 ```
 
-The model might return something like:
+---
 
-```text
-Title: Beyond the Office: How Remote Work Rewired Team Communication
+## Examples
 
-1. The Old Model: Communication in a Shared Space
+### Blog outline
+```
+Enter a blog topic: Benefits of morning walks
+```
+```
+Title: Step Into the Day: The Surprising Benefits of Morning Walks
+
+1. Why Morning Walks Matter
+   - Sets a positive tone for the entire day
+   - Simple, low-cost way to boost health
    ...
-
-2. The Shift to Remote Work
+2. Physical Health Benefits
    ...
-
-3. How Teams Adapted
+3. Mental & Emotional Benefits
    ...
 ```
 
-### Example: Message Rewriter
-
-```text
-Enter target tone: persuasive
-
+### Message rewrite
+```
+Enter target tone: formal
 Paste the message to rewrite:
-hey can we push the deadline back a bit, still working on it
+hey can you send me that report when u get a chance, kinda need it soon lol
 ```
+The assistant returns a formal version of the same request, with no extra commentary.
 
-The assistant then rewrites the message in a more persuasive tone without changing the main idea.
+---
 
-## How it works
+## What didn't go as planned
 
-There are a few important pieces behind the application:
+- **The judge didn't always return clean JSON.** The model sometimes wrapped its JSON in ```` ```json ```` code fences, which broke `json.loads()`. I strip the fences with a regex before parsing, and skip a test case with a warning if parsing still fails.
+- **Persuasive rewrites added made-up claims.** The evaluation showed the persuasive tone introducing details not in the original (meaning score 3/5). This is the clearest case where the system prompt's "preserve the original meaning" rule wasn't enough on its own.
 
-* **System prompt** — tells the model what role it should play and gives it rules for the response. For example, the message rewriter is instructed to return only the rewritten message without adding unnecessary explanations.
-
-* **Few-shot example** — provides the model with a sample user request and a high-quality response. This helps the model understand the expected format instead of relying only on written instructions.
-
-* **Temperature** — controls how much variation the model introduces. The blog outline uses `0.7` because we want slightly more creativity, while the message rewriter uses `0.5` to keep the rewrite closer to the original message.
-
-## Ideas for improving the project
-
-There are several easy ways to take this project further and make it more useful as a portfolio project.
-
-### 1. Add more writing modes
-
-For example:
-
-* Cold outreach emails
-* Resume bullet-point rewriting
-* LinkedIn posts
-* Social media captions
-* Cover letters
-* Professional emails
-
-Each mode can have its own system prompt and few-shot examples.
-
-### 2. Build a web interface
-
-Instead of running everything from the terminal, you could build a simple interface using **Streamlit**.
-
-That would make the project much easier to demonstrate to someone reviewing your portfolio.
-
-### 3. Compare zero-shot vs. few-shot prompting
-
-This would be one of the most interesting extensions.
-
-You could send the same request using:
-
-**Zero-shot:**
-
-> Write a blog outline about remote work.
-
-and then compare it with:
-
-**Few-shot:**
-
-> Here's an example of the kind of outline I want...
-> Now create one for remote work.
-
-Displaying both outputs side by side would give you a concrete way to show that prompt design can affect the model's output.
-
-### 4. Add output validation
-
-You could automatically check whether the generated outline contains:
-
-* A title
-* At least 3 sections
-* Sub-points
-* The expected numbering format
-
-If the response doesn't meet these requirements, the application could automatically ask the model to regenerate it.
-
-### 5. Create predefined tone options
-
-Instead of asking users to type any tone they want, you could provide options such as:
-
-* Formal
-* Casual
-* Professional
-* Persuasive
-* Friendly
-* Urgent
-* Apologetic
-* Concise
-
-You could also create different few-shot examples for each tone to make the results more consistent.
+---
 
 ## Troubleshooting
 
-### "Set your GROQ_API_KEY" error
+| Problem | Fix |
+|---|---|
+| `ERROR: Set your GROQ_API_KEY` | The key isn't set in the current terminal. Set it again and run `python app.py` from that same terminal. |
+| Output is empty or cut off | Retry the request. Free-tier responses can be incomplete under heavy load. |
+| `could not parse judge response` warning | The judge returned malformed JSON for that case. It is skipped, and the averages use the remaining cases. |
 
-This usually means the environment variable isn't available in your current terminal session.
+---
 
-Set the API key again and make sure you're running `python app.py` from that same terminal.
+## Next steps
 
-### Output is empty or gets cut off
+- **Fix persuasive drift:** add a few-shot example for persuasive tone that persuades without adding new facts, then re-run the evaluation.
+- **Bigger test set:** more messages per tone, and human spot-checks to calibrate the judge.
+- **Use a different model as the judge,** to reduce self-evaluation bias.
+- **Zero-shot vs few-shot comparison:** measure how much the few-shot examples actually improve scores.
+- **Web interface:** a Streamlit front end for easier demos.
 
-Free-tier models can occasionally return incomplete responses, especially when the service is under heavy load.
-
-Try running the request again. If you need longer responses, you can also increase the `max_tokens` value in the `client.chat.completions.create(...)` calls.
+---
 
 ## What this project demonstrates
 
-Although this is a beginner project, it covers some useful GenAI concepts:
-
-* Calling an LLM API
-* Writing system prompts
-* Few-shot prompting
-* Controlling model temperature
-* Structuring LLM outputs
-* Validating generated responses
-* Comparing different prompting strategies
-
-The main takeaway is that **building an AI application isn't only about connecting an API to a UI. The way you structure the instructions and examples you give the model can have a big impact on the final result.**
+- Calling an LLM API
+- Writing system prompts and few-shot examples
+- Tuning temperature per task
+- Evaluating generative output with an LLM-as-judge plus rule-based checks
+- Reading evaluation results critically, including their limitations
